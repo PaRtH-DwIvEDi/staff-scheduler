@@ -41,9 +41,9 @@ const SEED = {
     {id:"s4",name:"David", designation:"Technician",phone:""},
   ],
   companies:[
-    {id:"c1",name:"Acme Corp"},
-    {id:"c2",name:"Globex"},
-    {id:"c3",name:"Initech"},
+    {id:"c1",name:"Acme Corp",gst:false,gstPct:18},
+    {id:"c2",name:"Globex",   gst:true, gstPct:18},
+    {id:"c3",name:"Initech",  gst:false,gstPct:18},
   ],
   staffPayRates:{},
   assignments:{},
@@ -129,6 +129,11 @@ function AbsBadge({worked,isWeekend}){
   return <span style={{background:"#FEF2F2",color:"#DC2626",border:"1px solid #FECACA",borderRadius:6,padding:"2px 8px",fontSize:11}}>Absent</span>;
 }
 function CoBadge({col,label}){return <span style={{background:col.bg,color:col.text,border:`1px solid ${col.border}`,borderRadius:6,padding:"2px 8px",fontSize:11,fontWeight:600}}>{label}</span>;}
+function GstBadge({gst}){
+  return gst
+    ? <span style={{background:"#DCFCE7",color:"#166534",border:"1px solid #86EFAC",borderRadius:4,padding:"1px 5px",fontSize:9,fontWeight:700}}>GST</span>
+    : <span style={{background:"#F1F5F9",color:"#64748B",border:"1px solid #E2E8F0",borderRadius:4,padding:"1px 5px",fontSize:9,fontWeight:700}}>Non-GST</span>;
+}
 function FR({label,children}){return <div style={{marginBottom:14}}><label style={S.lbl}>{label}</label>{children}</div>;}
 function SC({onCancel,onSave,saveLabel="Save",saveColor="#3B82F6"}){
   return(
@@ -551,7 +556,7 @@ function SchedPage({dbState,update,toast$}){
                       return(
                         <td key={ck} style={{border:"1px solid #F1F5F9",padding:2,textAlign:"center",position:"relative",verticalAlign:"middle",background:shift==="Night"?"rgba(15,23,42,0.02)":"transparent"}}>
                           <button onClick={()=>pickCo(person,d,shift)} style={{width:"100%",minHeight:32,minWidth:54,borderRadius:6,border:asgn?`1px solid ${col.border}`:"1px dashed #CBD5E1",background:asgn?col.bg:"transparent",cursor:"pointer",padding:"2px 3px",fontSize:9,color:asgn?col.text:"#CBD5E1",fontWeight:asgn?600:400,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",lineHeight:1.3}}>
-                            {asgn?<>{asgn.company.length>7?asgn.company.slice(0,6)+"…":asgn.company}<br/><span style={{fontSize:8,opacity:0.85}}>{inr(asgn.pay)}</span></>:"+"}
+                            {asgn?(()=>{const co=db.companies.find(c=>c.name===asgn.company);return<>{asgn.company.length>7?asgn.company.slice(0,6)+"…":asgn.company}{co?.gst&&<span style={{marginLeft:2,fontSize:7,background:"#DCFCE7",color:"#166534",borderRadius:3,padding:"0px 3px",fontWeight:700}}>G</span>}<br/><span style={{fontSize:8,opacity:0.85}}>{inr(asgn.pay)}</span></>;})():"+"}
                           </button>
                           {isOpen&&step.phase==="pick"&&(
                             <div style={{position:"absolute",zIndex:200,top:"calc(100% + 2px)",left:"50%",transform:"translateX(-50%)",background:"#fff",border:"1px solid #E2E8F0",borderRadius:10,padding:8,minWidth:185,boxShadow:"0 8px 24px rgba(0,0,0,0.13)",textAlign:"left"}}>
@@ -592,12 +597,12 @@ function SchedPage({dbState,update,toast$}){
 function StaffPage({dbState,update,toast$,openAtt}){
   const db=dbState;
   const [modal,setModal]=useState(null);const [form,setForm]=useState({name:"",designation:"",phone:""});
-  const [coModal,setCoModal]=useState(false);const [coForm,setCoForm]=useState({name:""});
+  const [coModal,setCoModal]=useState(false);  const [coForm,setCoForm]=useState({name:"",gst:false,gstPct:18});
   const [editId,setEditId]=useState(null);const [search,setSearch]=useState("");
   const filteredStaff=useMemo(()=>db.staff.filter(p=>p.name.toLowerCase().includes(search.toLowerCase())||(p.designation||"").toLowerCase().includes(search.toLowerCase())||(p.phone||"").includes(search)),[db.staff,search]);
   const saveStaff=()=>{if(!form.name.trim()){toast$("Name required","error");return;}const e={id:editId||uid(),name:form.name.trim(),designation:form.designation.trim(),phone:form.phone.trim()};const staff=editId?db.staff.map(p=>p.id===editId?e:p):[...db.staff,e];update({...db,staff});setModal(null);toast$(editId?"Staff updated":"Staff added");};
   const delStaff=id=>{if(!window.confirm("Delete staff?"))return;const asgn={...db.assignments};delete asgn[id];const rates={...db.staffPayRates};Object.keys(rates).forEach(k=>{if(k.startsWith(id+"__"))delete rates[k];});update({...db,staff:db.staff.filter(p=>p.id!==id),assignments:asgn,staffPayRates:rates});toast$("Deleted");};
-  const saveCo=()=>{if(!coForm.name.trim()){toast$("Name required","error");return;}const e={id:editId||uid(),name:coForm.name.trim()};const companies=editId?db.companies.map(c=>c.id===editId?e:c):[...db.companies,e];update({...db,companies});setCoModal(false);toast$(editId?"Company updated":"Company added");};
+  const saveCo=()=>{if(!coForm.name.trim()){toast$("Name required","error");return;}const e={id:editId||uid(),name:coForm.name.trim(),gst:!!coForm.gst,gstPct:Number(coForm.gstPct)||18};const companies=editId?db.companies.map(c=>c.id===editId?e:c):[...db.companies,e];update({...db,companies});setCoModal(false);toast$(editId?"Company updated":"Company added");};
   const delCo=id=>{if(!window.confirm("Delete company?"))return;const name=db.companies.find(c=>c.id===id)?.name;const asgn={};Object.entries(db.assignments).forEach(([sid,data])=>{asgn[sid]={};Object.entries(data).forEach(([k,v])=>{if(v?.company!==name)asgn[sid][k]=v;});});const rates={...db.staffPayRates};Object.keys(rates).forEach(k=>{if(k.endsWith("__"+name))delete rates[k];});update({...db,companies:db.companies.filter(c=>c.id!==id),assignments:asgn,staffPayRates:rates});toast$("Deleted");};
   const updateRate=(sid,cn,val)=>{const v=val===""?"":Number(val);update({...db,staffPayRates:{...db.staffPayRates,[pk(sid,cn)]:v}});};
   const exportStaff=()=>{const rows=[["Name","Designation","Phone",...db.companies.map(c=>c.name+" Default Pay")]];db.staff.forEach(p=>{rows.push([p.name,p.designation||"",p.phone||"",...db.companies.map(c=>db.staffPayRates[pk(p.id,c.name)]||"")]);});downloadCSV("Staff_List.csv",rows);};
@@ -632,15 +637,18 @@ function StaffPage({dbState,update,toast$,openAtt}){
         <div style={S.card}>
           <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:14}}>
             <h3 style={{margin:0,fontSize:15,fontWeight:700}}>🏢 Companies</h3>
-            <button onClick={()=>{setCoForm({name:""});setEditId(null);setCoModal(true);}} style={S.btn("#10B981")}>+ Add</button>
+            <button onClick={()=>{setCoForm({name:"",gst:false,gstPct:18});setEditId(null);setCoModal(true);}} style={S.btn("#10B981")}>+ Add</button>
           </div>
           {db.companies.length===0&&<p style={{color:"#94A3B8",fontSize:13,textAlign:"center",padding:16}}>No companies yet.</p>}
           <div style={{display:"flex",flexDirection:"column",gap:10}}>
             {db.companies.map((c,i)=>{const col=clrI(i);return(
               <div key={c.id} style={{display:"flex",alignItems:"center",gap:12,background:col.light,border:`1px solid ${col.border}`,borderRadius:10,padding:"10px 14px"}}>
                 <div style={{width:8,height:8,borderRadius:"50%",background:col.text,flexShrink:0}}/>
-                <div style={{flex:1}}><div style={{fontSize:14,fontWeight:700}}>{c.name}</div></div>
-                <button onClick={()=>{setCoForm({name:c.name});setEditId(c.id);setCoModal(true);}} style={{...S.btn("#F1F5F9","#475569"),padding:"5px 10px",fontSize:12}}>✎</button>
+                <div style={{flex:1}}>
+                  <div style={{fontSize:14,fontWeight:700,display:"flex",alignItems:"center",gap:6}}>{c.name}<GstBadge gst={c.gst}/></div>
+                  {c.gst&&<div style={{fontSize:11,color:"#64748B"}}>GST: {c.gstPct||18}%</div>}
+                </div>
+                <button onClick={()=>{setCoForm({name:c.name,gst:c.gst||false,gstPct:c.gstPct||18});setEditId(c.id);setCoModal(true);}} style={{...S.btn("#F1F5F9","#475569"),padding:"5px 10px",fontSize:12}}>✎</button>
                 <button onClick={()=>delCo(c.id)} style={{...S.btn("#FFF1F2","#DC2626"),padding:"5px 10px",fontSize:12}}>✕</button>
               </div>
             );})}
@@ -660,7 +668,17 @@ function StaffPage({dbState,update,toast$,openAtt}){
         </div>
       )}
       {modal==="staff"&&(<Modal title={editId?"Edit Staff":"Add Staff"} onClose={()=>setModal(null)}>{[["Full Name *","name","text","e.g. John Smith"],["Designation","designation","text","e.g. Guard"],["Phone","phone","tel","e.g. 9876543210"]].map(([label,key,type,ph])=>(<FR key={key} label={label}><input type={type} value={form[key]} onChange={e=>setForm(f=>({...f,[key]:e.target.value}))} placeholder={ph} style={S.inp}/></FR>))}<SC onCancel={()=>setModal(null)} onSave={saveStaff}/></Modal>)}
-      {coModal&&(<Modal title={editId?"Edit Company":"Add Company"} onClose={()=>setCoModal(false)}><FR label="Company Name *"><input value={coForm.name} onChange={e=>setCoForm(f=>({...f,name:e.target.value}))} placeholder="e.g. Acme Corp" style={S.inp}/></FR><SC onCancel={()=>setCoModal(false)} onSave={saveCo} saveColor="#10B981"/></Modal>)}
+      {coModal&&(<Modal title={editId?"Edit Company":"Add Company"} onClose={()=>setCoModal(false)}>
+        <FR label="Company Name *"><input value={coForm.name} onChange={e=>setCoForm(f=>({...f,name:e.target.value}))} placeholder="e.g. Acme Corp" style={S.inp}/></FR>
+        <FR label="GST Type">
+          <div style={{display:"flex",gap:8}}>
+            <button onClick={()=>setCoForm(f=>({...f,gst:false}))} style={{...S.btn(coForm.gst?"#F1F5F9":"#0F172A",coForm.gst?"#475569":"#fff"),flex:1,padding:"8px 0"}}>Non-GST</button>
+            <button onClick={()=>setCoForm(f=>({...f,gst:true}))}  style={{...S.btn(coForm.gst?"#166534":"#F1F5F9",coForm.gst?"#fff":"#475569"),flex:1,padding:"8px 0"}}>GST</button>
+          </div>
+        </FR>
+        {coForm.gst&&<FR label="GST Percentage (%)"><input type="number" min={0} max={100} value={coForm.gstPct} onChange={e=>setCoForm(f=>({...f,gstPct:e.target.value}))} placeholder="e.g. 18" style={S.inp}/></FR>}
+        <SC onCancel={()=>setCoModal(false)} onSave={saveCo} saveColor="#10B981"/>
+      </Modal>)}
     </div>
   );
 }
@@ -866,12 +884,12 @@ function RemPage({dbState,update,toast$}){
 
 function PayPage({dbState,update,toast$}){
   const db=dbState;
-  const [fStaff,setFS]=useState("");const [fStatus,setFSt]=useState("");
+  const [fStaff,setFS]=useState("");const [fStatus,setFSt]=useState("");const [fGst,setFG]=useState("");
   const [vY,setVY]=useState(CY);const [vM,setVM]=useState(CM);const [search,setSearch]=useState("");
   const payK=(sid,d,sh)=>`${sid}__${dKey(vY,vM,d,sh)}`;
   const setSt=(sid,d,sh,status)=>{const key=payK(sid,d,sh);update({...db,payments:{...db.payments,[key]:{status,date:status==="Paid"?t0():""}}});toast$("Status updated");};
-  const records=useMemo(()=>{const out=[];for(let d=1;d<=dim(vM,vY);d++){db.staff.forEach(person=>{["Day","Night"].forEach(sh=>{const asgn=(db.assignments[person.id]||{})[dKey(vY,vM,d,sh)];if(!asgn||!asgn.company)return;const key=payK(person.id,d,sh);const pr=db.payments[key]||{};out.push({person,d,sh,company:asgn.company,pay:asgn.pay||0,key,status:pr.status||"Pending",paidDate:pr.date||""});});})}return out;},[db,vY,vM]); // eslint-disable-line
-  const filtered=records.filter(r=>{if(fStaff&&r.person.id!==fStaff)return false;if(fStatus&&r.status!==fStatus)return false;if(search){const q=search.toLowerCase();if(!r.person.name.toLowerCase().includes(q)&&!r.company.toLowerCase().includes(q))return false;}return true;});
+  const records=useMemo(()=>{const out=[];for(let d=1;d<=dim(vM,vY);d++){db.staff.forEach(person=>{["Day","Night"].forEach(sh=>{const asgn=(db.assignments[person.id]||{})[dKey(vY,vM,d,sh)];if(!asgn||!asgn.company)return;const key=payK(person.id,d,sh);const pr=db.payments[key]||{};const co=db.companies.find(c=>c.name===asgn.company);out.push({person,d,sh,company:asgn.company,pay:asgn.pay||0,key,status:pr.status||"Pending",paidDate:pr.date||"",gst:co?.gst||false,gstPct:co?.gstPct||18});});})}return out;},[db,vY,vM]); // eslint-disable-line
+  const filtered=records.filter(r=>{if(fStaff&&r.person.id!==fStaff)return false;if(fStatus&&r.status!==fStatus)return false;if(fGst==="gst"&&!r.gst)return false;if(fGst==="nongst"&&r.gst)return false;if(search){const q=search.toLowerCase();if(!r.person.name.toLowerCase().includes(q)&&!r.company.toLowerCase().includes(q))return false;}return true;});
   const totalE=filtered.reduce((a,r)=>a+r.pay,0);
   const totalP=filtered.filter(r=>r.status==="Paid").reduce((a,r)=>a+r.pay,0);
   const totalN=filtered.filter(r=>r.status==="Pending").reduce((a,r)=>a+r.pay,0);
@@ -890,10 +908,15 @@ function PayPage({dbState,update,toast$}){
       <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:12,marginBottom:20}}>
         {[["Total Earned",totalE,"#0F172A","#F8FAFC","#E2E8F0"],["Paid",totalP,"#166534","#F0FDF4","#86EFAC"],["Pending",totalN,"#92400E","#FFFBEB","#FCD34D"]].map(([l,v,color,bg,border])=>(<div key={l} style={{background:bg,border:`1px solid ${border}`,borderRadius:12,padding:"14px 16px"}}><div style={{fontSize:11,fontWeight:600,color,textTransform:"uppercase",letterSpacing:"0.05em"}}>{l}</div><div style={{fontSize:22,fontWeight:700,color,marginTop:4}}>{inr(v)}</div></div>))}
       </div>
+      {/* GST summary */}
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:20}}>
+        {[["GST Companies",filtered.filter(r=>r.gst).reduce((a,r)=>a+r.pay,0),"#166534","#F0FDF4","#86EFAC"],["Non-GST Companies",filtered.filter(r=>!r.gst).reduce((a,r)=>a+r.pay,0),"#64748B","#F8FAFC","#E2E8F0"]].map(([l,v,color,bg,border])=>(<div key={l} style={{background:bg,border:`1px solid ${border}`,borderRadius:12,padding:"14px 16px"}}><div style={{fontSize:11,fontWeight:600,color,textTransform:"uppercase",letterSpacing:"0.05em"}}>{l}</div><div style={{fontSize:20,fontWeight:700,color,marginTop:4}}>{inr(v)}</div></div>))}
+      </div>
       <div style={S.card}>
         <div style={{display:"flex",gap:10,marginBottom:14,flexWrap:"wrap",alignItems:"center"}}>
           <select value={fStaff} onChange={e=>setFS(e.target.value)} style={{...S.inp,width:"auto"}}><option value="">All Staff</option>{db.staff.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
           <select value={fStatus} onChange={e=>setFSt(e.target.value)} style={{...S.inp,width:"auto"}}><option value="">All Status</option>{["Paid","Pending","Partially Paid"].map(s=><option key={s}>{s}</option>)}</select>
+          <select value={fGst} onChange={e=>setFG(e.target.value)} style={{...S.inp,width:"auto"}}><option value="">All Types</option><option value="gst">GST Only</option><option value="nongst">Non-GST Only</option></select>
           <SearchBar value={search} onChange={setSearch} placeholder="Search staff or company…"/>
           <button onClick={exportPay} style={{...S.btn("#10B981"),padding:"7px 12px",fontSize:12}}>⬇ CSV</button>
         </div>
