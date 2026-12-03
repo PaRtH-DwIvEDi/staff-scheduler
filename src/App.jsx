@@ -492,10 +492,25 @@ function SchedPage({dbState,update,toast$}){
   const ref=useRef(null);
   useEffect(()=>{const h=e=>{if(ref.current&&!ref.current.contains(e.target))setStep(null);};document.addEventListener("mousedown",h);return()=>document.removeEventListener("mousedown",h);},[]);
   const days=useMemo(()=>Array.from({length:dim(sM,sY)},(_,i)=>i+1),[sM,sY]);
-  const filteredStaff=useMemo(()=>db.staff.filter(p=>p.name.toLowerCase().includes(search.toLowerCase())||p.designation.toLowerCase().includes(search.toLowerCase())),[db.staff,search]);
-  const getA=(sid,d,sh)=>{const v=(db.assignments[sid]||{})[dKey(sY,sM,d,sh)];return v&&v.company?v:null;};
-  const pickCo=(person,d,shift)=>setStep({phase:"pick",person,d,shift});
-  const chooseCo=cn=>{if(!step)return;const saved=getRate(db,step.person.id,cn);setStep({...step,phase:"pay",company:cn,pay:saved!==""?String(saved):""});};
+  const filteredCos=useMemo(()=>db.companies.filter(c=>c.name.toLowerCase().includes(search.toLowerCase())),[db.companies,search]);
+
+  // Get all staff assigned to a company on a date/shift
+  const getStaffForSlot=(cname,d,sh)=>{
+    return db.staff.filter(p=>{
+      const v=(db.assignments[p.id]||{})[dKey(sY,sM,d,sh)];
+      return v&&v.company===cname;
+    }).map(p=>({person:p,pay:(db.assignments[p.id]||{})[dKey(sY,sM,d,sh)]?.pay||0}));
+  };
+
+  // step: null | { phase:"pick"|"pay", company, cIdx, d, shift, person?, pay? }
+  const pickStaff=(company,cIdx,d,shift)=>setStep({phase:"pick",company,cIdx,d,shift});
+
+  const choosePerson=person=>{
+    if(!step)return;
+    const saved=getRate(db,person.id,step.company);
+    setStep({...step,phase:"pay",person,pay:saved!==""?String(saved):""});
+  };
+
   const confirmAssign=()=>{
     if(!step||step.phase!=="pay")return;
     const pv=Number(step.pay);
@@ -506,14 +521,32 @@ function SchedPage({dbState,update,toast$}){
     update({...db,assignments:asgn,staffPayRates:rates});
     setStep(null);toast$("Shift assigned");
   };
-  const clearShift=(sid,d,sh)=>{const key=dKey(sY,sM,d,sh);const p={...(db.assignments[sid]||{})};delete p[key];update({...db,assignments:{...db.assignments,[sid]:p}});setStep(null);toast$("Shift cleared");};
+
+  const clearStaffSlot=(pid,d,sh)=>{
+    const key=dKey(sY,sM,d,sh);
+    const p={...(db.assignments[pid]||{})};delete p[key];
+    update({...db,assignments:{...db.assignments,[pid]:p}});
+    setStep(null);toast$("Cleared");
+  };
+
   const exportSchedule=()=>{
-    const header=["Date","Day",...db.staff.flatMap(p=>[`${p.name} Day`,`${p.name} Night`])];
-    const rows=days.map(d=>{const di=dayI(sY,sM,d);return[`${d} ${MS[sM]}`,DAYS[di],...db.staff.flatMap(p=>{const ds=getA(p.id,d,"Day");const ns=getA(p.id,d,"Night");return[ds?`${ds.company} (${inr(ds.pay)})`:"",ns?`${ns.company} (${inr(ns.pay)})`:""]; })];});
+    const header=["Date","Day",...db.companies.flatMap(c=>[`${c.name} Day`,`${c.name} Night`])];
+    const rows=days.map(d=>{
+      const di=dayI(sY,sM,d);
+      return[`${d} ${MS[sM]}`,DAYS[di],...db.companies.flatMap(c=>{
+        const ds=getStaffForSlot(c.name,d,"Day").map(x=>x.person.name).join(", ");
+        const ns=getStaffForSlot(c.name,d,"Night").map(x=>x.person.name).join(", ");
+        return[ds||"",ns||""];
+      })];
+    });
     downloadCSV(`Schedule_${MONTHS[sM]}_${sY}.csv`,[header,...rows]);
   };
+
   const prevM=()=>{if(sM===0){setSM(11);setSY(y=>y-1);}else setSM(m=>m-1);};
   const nextM=()=>{if(sM===11){setSM(0);setSY(y=>y+1);}else setSM(m=>m+1);};
+
+  const isOpen=(cname,d,sh)=>step&&step.company===cname&&step.d===d&&step.shift===sh;
+
   return(
     <div style={{padding:24}}>
       <h2 style={{margin:"0 0 4px",fontSize:20,fontWeight:700}}>Schedule</h2>
@@ -522,7 +555,7 @@ function SchedPage({dbState,update,toast$}){
         <button onClick={prevM} style={{...S.btn("#F1F5F9","#475569"),fontWeight:700}}>‹</button>
         <span style={{fontSize:14,fontWeight:700,minWidth:150,textAlign:"center"}}>{MONTHS[sM]} {sY}</span>
         <button onClick={nextM} style={{...S.btn("#F1F5F9","#475569"),fontWeight:700}}>›</button>
-        <SearchBar value={search} onChange={setSearch} placeholder="Filter staff…"/>
+        <SearchBar value={search} onChange={setSearch} placeholder="Filter company…"/>
         <button onClick={exportSchedule} style={S.btn("#10B981")}>⬇ Export CSV</button>
       </div>
       <div style={{...S.card,overflow:"hidden",padding:0}}>
@@ -532,11 +565,26 @@ function SchedPage({dbState,update,toast$}){
               <tr style={{background:"#F8FAFC"}}>
                 <th style={{...S.thc,textAlign:"left"}}>Date</th>
                 <th style={{...S.thc,textAlign:"center",width:44}}>Day</th>
-                {filteredStaff.map(p=>(<th key={p.id} colSpan={2} style={{...S.thc,textAlign:"center",color:"#1E40AF",background:"#EFF6FF"}}><div>{p.name}</div><div style={{fontSize:9,fontWeight:400,color:"#64748B"}}>{p.designation}</div></th>))}
+                {filteredCos.map((c,i)=>{
+                  const col=clrI(i);
+                  return(
+                    <th key={c.id} colSpan={2} style={{...S.thc,textAlign:"center",color:col.text,background:col.light}}>
+                      <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:4}}>
+                        {c.name}
+                        <GstBadge gst={c.gst}/>
+                      </div>
+                      {c.gst&&<div style={{fontSize:9,fontWeight:400,color:"#64748B"}}>{c.gstPct||18}% GST</div>}
+                    </th>
+                  );
+                })}
               </tr>
               <tr style={{background:"#F8FAFC"}}>
                 <th style={{border:"1px solid #F1F5F9"}}/><th style={{border:"1px solid #F1F5F9"}}/>
-                {filteredStaff.map(p=>["Day","Night"].map(sh=>(<th key={`${p.id}-${sh}`} style={{padding:"4px",fontSize:9,fontWeight:600,color:"#94A3B8",textAlign:"center",border:"1px solid #F1F5F9",whiteSpace:"nowrap",background:sh==="Night"?"#FAFAF9":"#F8FAFC"}}>{sh==="Day"?"☀️":"🌙"} {sh}</th>)))}
+                {filteredCos.map(c=>["Day","Night"].map(sh=>(
+                  <th key={`${c.id}-${sh}`} style={{padding:"4px",fontSize:9,fontWeight:600,color:"#94A3B8",textAlign:"center",border:"1px solid #F1F5F9",whiteSpace:"nowrap",background:sh==="Night"?"#FAFAF9":"#F8FAFC"}}>
+                    {sh==="Day"?"☀️":"🌙"} {sh}
+                  </th>
+                )))}
               </tr>
             </thead>
             <tbody>
@@ -548,32 +596,68 @@ function SchedPage({dbState,update,toast$}){
                       {d}{tod&&<span style={{marginLeft:4,fontSize:8,background:"#3B82F6",color:"#fff",borderRadius:8,padding:"1px 4px",verticalAlign:"middle",fontWeight:700}}>TODAY</span>}
                     </td>
                     <td style={{padding:"5px 4px",fontSize:11,color:isWE?"#94A3B8":"#6B7280",textAlign:"center",borderRight:"1px solid #F1F5F9"}}>{dn}</td>
-                    {filteredStaff.map(person=>["Day","Night"].map(shift=>{
-                      const asgn=getA(person.id,d,shift);
-                      const col=asgn?clrN(asgn.company,db.companies):null;
-                      const ck=`${person.id}__${dKey(sY,sM,d,shift)}`;
-                      const isOpen=step&&step.person?.id===person.id&&step.d===d&&step.shift===shift;
+                    {filteredCos.map((c,ci)=>["Day","Night"].map(shift=>{
+                      const assigned=getStaffForSlot(c.name,d,shift);
+                      const col=clrI(ci);
+                      const ck=`${c.id}__${dKey(sY,sM,d,shift)}`;
+                      const open=isOpen(c.name,d,shift);
                       return(
-                        <td key={ck} style={{border:"1px solid #F1F5F9",padding:2,textAlign:"center",position:"relative",verticalAlign:"middle",background:shift==="Night"?"rgba(15,23,42,0.02)":"transparent"}}>
-                          <button onClick={()=>pickCo(person,d,shift)} style={{width:"100%",minHeight:32,minWidth:54,borderRadius:6,border:asgn?`1px solid ${col.border}`:"1px dashed #CBD5E1",background:asgn?col.bg:"transparent",cursor:"pointer",padding:"2px 3px",fontSize:9,color:asgn?col.text:"#CBD5E1",fontWeight:asgn?600:400,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",lineHeight:1.3}}>
-                            {asgn?(()=>{const co=db.companies.find(c=>c.name===asgn.company);return<>{asgn.company.length>7?asgn.company.slice(0,6)+"…":asgn.company}{co?.gst&&<span style={{marginLeft:2,fontSize:7,background:"#DCFCE7",color:"#166534",borderRadius:3,padding:"0px 3px",fontWeight:700}}>G</span>}<br/><span style={{fontSize:8,opacity:0.85}}>{inr(asgn.pay)}</span></>;})():"+"}
+                        <td key={ck} style={{border:"1px solid #F1F5F9",padding:3,position:"relative",verticalAlign:"top",minWidth:70,background:shift==="Night"?"rgba(15,23,42,0.015)":"transparent"}}>
+                          {/* Assigned staff chips */}
+                          <div style={{display:"flex",flexDirection:"column",gap:2,marginBottom:assigned.length>0?3:0}}>
+                            {assigned.map(({person,pay})=>(
+                              <div key={person.id} style={{display:"flex",alignItems:"center",justifyContent:"space-between",background:col.bg,border:`1px solid ${col.border}`,borderRadius:5,padding:"2px 5px",fontSize:9,color:col.text,fontWeight:600}}>
+                                <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",maxWidth:55}}>{person.name}</span>
+                                <button onClick={()=>clearStaffSlot(person.id,d,shift)} style={{background:"none",border:"none",cursor:"pointer",color:col.text,fontSize:10,padding:0,marginLeft:2,lineHeight:1,opacity:0.7}}>✕</button>
+                              </div>
+                            ))}
+                          </div>
+                          {/* Add button */}
+                          <button onClick={()=>pickStaff(c.name,ci,d,shift)}
+                            style={{width:"100%",minHeight:22,borderRadius:5,border:"1px dashed #CBD5E1",background:"transparent",cursor:"pointer",fontSize:9,color:"#CBD5E1",fontWeight:400}}>
+                            +
                           </button>
-                          {isOpen&&step.phase==="pick"&&(
-                            <div style={{position:"absolute",zIndex:200,top:"calc(100% + 2px)",left:"50%",transform:"translateX(-50%)",background:"#fff",border:"1px solid #E2E8F0",borderRadius:10,padding:8,minWidth:185,boxShadow:"0 8px 24px rgba(0,0,0,0.13)",textAlign:"left"}}>
-                              <p style={{margin:"0 0 6px",fontSize:10,fontWeight:600,color:"#94A3B8",textTransform:"uppercase"}}>{shift==="Day"?"☀️":"🌙"} {shift} · {person.name} · {d} {MS[sM]}</p>
-                              {db.companies.map((c,i)=>{const bc=clrI(i);const sr=getRate(db,person.id,c.name);return(<button key={c.id} onClick={()=>chooseCo(c.name)} style={{display:"flex",width:"100%",alignItems:"center",justifyContent:"space-between",padding:"7px 10px",marginBottom:3,borderRadius:7,border:"1px solid transparent",background:"#F8FAFC",cursor:"pointer",fontSize:12,color:"#374151",fontWeight:500}} onMouseEnter={e=>e.currentTarget.style.background=bc.light} onMouseLeave={e=>e.currentTarget.style.background="#F8FAFC"}><span style={{display:"flex",alignItems:"center",gap:6}}><span style={{width:8,height:8,borderRadius:"50%",background:bc.text,display:"inline-block"}}/>{c.name}</span><span style={{fontSize:10,color:"#94A3B8"}}>{sr!==""?inr(sr):"Set pay →"}</span></button>);})}
-                              {asgn&&<button onClick={()=>clearShift(person.id,d,shift)} style={{display:"block",width:"100%",textAlign:"left",padding:"6px 10px",borderRadius:7,border:"1px solid #FEE2E2",background:"#FFF5F5",cursor:"pointer",fontSize:11,color:"#DC2626",fontWeight:500,marginTop:4}}>✕ Clear shift</button>}
+
+                          {/* Phase 1: pick staff */}
+                          {open&&step.phase==="pick"&&(
+                            <div style={{position:"absolute",zIndex:200,top:"calc(100% + 2px)",left:0,background:"#fff",border:"1px solid #E2E8F0",borderRadius:10,padding:8,minWidth:185,boxShadow:"0 8px 24px rgba(0,0,0,0.13)",textAlign:"left"}}>
+                              <p style={{margin:"0 0 6px",fontSize:10,fontWeight:600,color:"#94A3B8",textTransform:"uppercase"}}>{shift==="Day"?"☀️":"🌙"} {shift} · {c.name} · {d} {MS[sM]}</p>
+                              {db.staff.map((p,i)=>{
+                                const bc=clrI(i);
+                                const sr=getRate(db,p.id,c.name);
+                                const alreadyIn=assigned.some(a=>a.person.id===p.id);
+                                return(
+                                  <button key={p.id} onClick={()=>!alreadyIn&&choosePerson(p)}
+                                    style={{display:"flex",width:"100%",alignItems:"center",justifyContent:"space-between",padding:"7px 10px",marginBottom:3,borderRadius:7,border:"1px solid transparent",background:alreadyIn?"#F1F5F9":"#F8FAFC",cursor:alreadyIn?"not-allowed":"pointer",fontSize:12,color:alreadyIn?"#94A3B8":"#374151",fontWeight:500,opacity:alreadyIn?0.6:1}}
+                                    onMouseEnter={e=>{if(!alreadyIn)e.currentTarget.style.background=bc.light;}}
+                                    onMouseLeave={e=>{if(!alreadyIn)e.currentTarget.style.background="#F8FAFC";}}>
+                                    <span style={{display:"flex",alignItems:"center",gap:6}}>
+                                      <span style={{width:8,height:8,borderRadius:"50%",background:bc.text,display:"inline-block"}}/>
+                                      {p.name}
+                                      <span style={{fontSize:10,color:"#94A3B8"}}>{p.designation}</span>
+                                    </span>
+                                    <span style={{fontSize:10,color:"#94A3B8"}}>{alreadyIn?"✓":sr!==""?inr(sr):"Set pay →"}</span>
+                                  </button>
+                                );
+                              })}
                             </div>
                           )}
-                          {isOpen&&step.phase==="pay"&&(
-                            <div style={{position:"absolute",zIndex:200,top:"calc(100% + 2px)",left:"50%",transform:"translateX(-50%)",background:"#fff",border:"1px solid #E2E8F0",borderRadius:10,padding:12,minWidth:215,boxShadow:"0 8px 24px rgba(0,0,0,0.13)",textAlign:"left"}}>
+
+                          {/* Phase 2: confirm pay */}
+                          {open&&step.phase==="pay"&&(
+                            <div style={{position:"absolute",zIndex:200,top:"calc(100% + 2px)",left:0,background:"#fff",border:"1px solid #E2E8F0",borderRadius:10,padding:12,minWidth:215,boxShadow:"0 8px 24px rgba(0,0,0,0.13)",textAlign:"left"}}>
                               <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:10}}>
                                 <button onClick={()=>setStep(s=>({...s,phase:"pick"}))} style={{background:"none",border:"none",cursor:"pointer",fontSize:14,color:"#94A3B8",padding:0}}>←</button>
-                                <p style={{margin:0,fontSize:11,fontWeight:600,color:"#374151"}}>{step.company} · {person.name}</p>
+                                <p style={{margin:0,fontSize:11,fontWeight:600,color:"#374151"}}>{step.person?.name} → {c.name}</p>
                               </div>
                               <label style={S.lbl}>Pay for this shift (₹)</label>
-                              <input type="number" min={0} value={step.pay} onChange={e=>setStep(s=>({...s,pay:e.target.value}))} onKeyDown={e=>e.key==="Enter"&&confirmAssign()} placeholder="Enter amount…" style={{...S.inp,marginBottom:8}} autoFocus/>
-                              <p style={{margin:"0 0 10px",fontSize:10,color:"#94A3B8"}}>{getRate(db,person.id,step.company)!==""?`Last rate: ${inr(getRate(db,person.id,step.company))}`:"No saved rate — will be saved."}</p>
+                              <input type="number" min={0} value={step.pay}
+                                onChange={e=>setStep(s=>({...s,pay:e.target.value}))}
+                                onKeyDown={e=>e.key==="Enter"&&confirmAssign()}
+                                placeholder="Enter amount…" style={{...S.inp,marginBottom:8}} autoFocus/>
+                              <p style={{margin:"0 0 10px",fontSize:10,color:"#94A3B8"}}>
+                                {getRate(db,step.person?.id,c.name)!==""?`Last rate: ${inr(getRate(db,step.person?.id,c.name))}`:"No saved rate — will be saved."}
+                              </p>
                               <div style={{display:"flex",gap:6}}>
                                 <button onClick={()=>setStep(null)} style={{...S.btn("#F1F5F9","#475569"),flex:1,padding:"7px 0"}}>Cancel</button>
                                 <button onClick={confirmAssign} style={{...S.btn(),flex:1,padding:"7px 0"}}>Confirm</button>
@@ -922,10 +1006,10 @@ function PayPage({dbState,update,toast$}){
         </div>
         <div style={{overflowX:"auto"}}>
           <table style={{width:"100%",borderCollapse:"collapse"}}>
-            <thead><tr style={{background:"#F8FAFC"}}>{["Staff","Role","Date","Shift","Company","Pay","Status","Paid On","Change"].map(h=><th key={h} style={S.thc}>{h}</th>)}</tr></thead>
+            <thead><tr style={{background:"#F8FAFC"}}>{["Staff","Role","Date","Shift","Company","Type","Pay","Status","Paid On","Change"].map(h=><th key={h} style={S.thc}>{h}</th>)}</tr></thead>
             <tbody>
-              {filtered.length===0&&<tr><td colSpan={9} style={{padding:20,textAlign:"center",color:"#94A3B8",fontSize:13}}>No shifts for {MONTHS[vM]} {vY}</td></tr>}
-              {filtered.map(r=>(<tr key={r.key} style={{borderBottom:"1px solid #F1F5F9",background:r.status==="Paid"?"#F0FDF4":r.status==="Partially Paid"?"#EFF6FF":"#fff"}}><td style={S.tdc({fontWeight:600})}>{r.person.name}</td><td style={S.tdc({color:"#64748B",fontSize:12})}>{r.person.designation}</td><td style={S.tdc({color:"#64748B"})}>{r.d} {MS[vM]}</td><td style={S.tdc()}>{r.sh==="Day"?"☀️":"🌙"} {r.sh}</td><td style={S.tdc()}>{r.company}</td><td style={S.tdc({fontWeight:600,color:"#166534"})}>{inr(r.pay)}</td><td style={S.tdc()}><PayBadge status={r.status}/></td><td style={S.tdc({color:"#64748B"})}>{r.paidDate?fdate(r.paidDate):"—"}</td><td style={S.tdc()}><select value={r.status} onChange={e=>setSt(r.person.id,r.d,r.sh,e.target.value)} style={{...S.inp,width:"auto",padding:"4px 6px",fontSize:11}}>{["Pending","Paid","Partially Paid"].map(s=><option key={s}>{s}</option>)}</select></td></tr>))}
+              {filtered.length===0&&<tr><td colSpan={10} style={{padding:20,textAlign:"center",color:"#94A3B8",fontSize:13}}>No shifts for {MONTHS[vM]} {vY}</td></tr>}
+              {filtered.map(r=>(<tr key={r.key} style={{borderBottom:"1px solid #F1F5F9",background:r.status==="Paid"?"#F0FDF4":r.status==="Partially Paid"?"#EFF6FF":"#fff"}}><td style={S.tdc({fontWeight:600})}>{r.person.name}</td><td style={S.tdc({color:"#64748B",fontSize:12})}>{r.person.designation}</td><td style={S.tdc({color:"#64748B"})}>{r.d} {MS[vM]}</td><td style={S.tdc()}>{r.sh==="Day"?"☀️":"🌙"} {r.sh}</td><td style={S.tdc()}>{r.company}</td><td style={S.tdc()}><GstBadge gst={r.gst}/></td><td style={S.tdc({fontWeight:600,color:"#166534"})}>{inr(r.pay)}</td><td style={S.tdc()}><PayBadge status={r.status}/></td><td style={S.tdc({color:"#64748B"})}>{r.paidDate?fdate(r.paidDate):"—"}</td><td style={S.tdc()}><select value={r.status} onChange={e=>setSt(r.person.id,r.d,r.sh,e.target.value)} style={{...S.inp,width:"auto",padding:"4px 6px",fontSize:11}}>{["Pending","Paid","Partially Paid"].map(s=><option key={s}>{s}</option>)}</select></td></tr>))}
             </tbody>
           </table>
         </div>
