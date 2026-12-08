@@ -466,6 +466,7 @@ function SchedPage({dbState,update,toast$}){
   const [openKey,setOpenKey]=useState(null); // "cname|d|shift"
   const [payStep,setPayStep]=useState(null); // { company, d, shift, person, pay }
   const [search,setSearch]=useState("");
+  const [pickQ,setPickQ]=useState(""); // search inside the staff picker
 
   const days=useMemo(()=>Array.from({length:dim(sM,sY)},(_,i)=>i+1),[sM,sY]);
   const filteredCos=useMemo(()=>db.companies.filter(c=>c.name.toLowerCase().includes(search.toLowerCase())),[db.companies,search]);
@@ -480,7 +481,7 @@ function SchedPage({dbState,update,toast$}){
   const openPick=(cname,d,sh,e)=>{
     e.stopPropagation();
     const k=cellKey(cname,d,sh);
-    setPayStep(null);
+    setPayStep(null);setPickQ("");
     setOpenKey(prev=>prev===k?null:k);
   };
 
@@ -518,6 +519,8 @@ function SchedPage({dbState,update,toast$}){
   };
 
   const closeAll=()=>{setOpenKey(null);setPayStep(null);};
+  const pq=pickQ.trim().toLowerCase();
+  const pickList=db.staff.filter(p=>!pq||p.name.toLowerCase().includes(pq)||(p.designation||"").toLowerCase().includes(pq));
 
   const exportSchedule=()=>{
     const header=["Date","Day",...db.companies.flatMap(c=>[`${c.name} Day`,`${c.name} Night`])];
@@ -633,9 +636,15 @@ function SchedPage({dbState,update,toast$}){
                             <div style={{position:"absolute",zIndex:300,...(d>days.length-6?{bottom:"calc(100% + 2px)"}:{top:"calc(100% + 2px)"}),left:0,maxHeight:260,overflowY:"auto",background:"#fff",border:"1px solid #E2E8F0",borderRadius:10,padding:8,minWidth:190,boxShadow:"0 8px 24px rgba(0,0,0,0.15)",textAlign:"left"}}
                               onClick={e=>e.stopPropagation()}>
                               <p style={{margin:"0 0 6px",fontSize:10,fontWeight:600,color:"#94A3B8",textTransform:"uppercase"}}>{shift==="Day"?"☀️":"🌙"} {shift} · {c.name} · {d} {MS[sM]}</p>
+                              {db.staff.length>0&&(
+                                <input value={pickQ} onChange={e=>setPickQ(e.target.value)} placeholder="Search staff…" autoFocus
+                                  onKeyDown={e=>{if(e.key==="Enter"){const f=pickList.find(p=>!assigned.some(a=>a.person.id===p.id));if(f)choosePerson(e,f,c.name,d,shift);}else if(e.key==="Escape")setOpenKey(null);}}
+                                  style={{...S.inp,marginBottom:6,position:"sticky",top:0}}/>
+                              )}
                               {db.staff.length===0&&<p style={{fontSize:12,color:"#94A3B8",padding:"4px 0"}}>No staff added yet.</p>}
-                              {db.staff.map((p,i)=>{
-                                const bc=clrI(i);
+                              {db.staff.length>0&&pickList.length===0&&<p style={{fontSize:12,color:"#94A3B8",padding:"4px 0"}}>No staff match "{pickQ}".</p>}
+                              {pickList.map(p=>{
+                                const bc=clrI(db.staff.indexOf(p));
                                 const sr=getRate(db,p.id,c.name);
                                 const alreadyIn=assigned.some(a=>a.person.id===p.id);
                                 const elsewhere=(db.assignments[p.id]||{})[dKey(sY,sM,d,shift)]?.company;
